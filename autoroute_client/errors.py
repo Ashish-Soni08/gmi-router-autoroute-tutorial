@@ -1,5 +1,13 @@
 """Exceptions raised by the autoroute client."""
 
+from __future__ import annotations
+
+
+def _sanitize_preview(text: str, limit: int = 300) -> str:
+    """Collapse control characters into spaces and cap preview length."""
+    cleaned = "".join(" " if ord(ch) < 0x20 or ord(ch) == 0x7F else ch for ch in text[:limit])
+    return cleaned.strip()
+
 
 class AutorouteError(Exception):
     """Base class for all autoroute client errors."""
@@ -8,14 +16,23 @@ class AutorouteError(Exception):
 class AutorouteHTTPError(AutorouteError):
     """The endpoint returned a non-200 status code."""
 
-    def __init__(self, status_code: int, body: str) -> None:
+    def __init__(
+        self,
+        status_code: int,
+        body: str,
+        *,
+        recommendation_id: str = "",
+    ) -> None:
         self.status_code = status_code
         self.body = body
-        super().__init__(f"autoroute request failed with HTTP {status_code}: {body[:300]}")
+        self.recommendation_id = recommendation_id
+        rec_suffix = f" (recommendation_id={recommendation_id})" if recommendation_id else ""
+        preview = _sanitize_preview(body)
+        super().__init__(f"autoroute request failed with HTTP {status_code}{rec_suffix}: {preview}")
 
 
 class AutorouteTransportError(AutorouteError):
-    """The request or stream failed at the transport level (DNS, connection, timeout)."""
+    """The request failed at the transport level before a stream was established."""
 
 
 class AutorouteProtocolError(AutorouteError):

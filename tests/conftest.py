@@ -15,5 +15,6 @@ def mock_router() -> Iterator[MockRouter]:
 
 
 @pytest.fixture()
-def client(mock_router: MockRouter) -> AutorouteClient:
-    return AutorouteClient(api_key="test-key", base_url=mock_router.url)
+def client(mock_router: MockRouter) -> Iterator[AutorouteClient]:
+    with AutorouteClient(api_key="test-key", base_url=mock_router.url) as autoroute_client:
+        yield autoroute_client

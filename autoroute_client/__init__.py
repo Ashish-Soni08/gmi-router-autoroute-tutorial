@@ -4,7 +4,7 @@ Endpoint: POST https://console.gmicloud.ai/api/v1/ie/recommendation/autoroute
 Auth:     Authorization: Bearer $GMI_API_KEY
 """
 
-from .client import DEFAULT_BASE_URL, VALID_MODES, AutorouteClient
+from .client import DEFAULT_BASE_URL, AutorouteClient
 from .errors import (
     AutorouteError,
     AutorouteHTTPError,
@@ -13,12 +13,16 @@ from .errors import (
     AutorouteTransportError,
 )
 from .models import (
+    VALID_MODES,
     ContentDelta,
+    Message,
     MetadataEvent,
     RouteResponse,
     RoutingMetadata,
+    RoutingMode,
     StreamEvent,
 )
+from .sse import SSEEvent
 
 __all__ = [
     "DEFAULT_BASE_URL",
@@ -30,8 +34,11 @@ __all__ = [
     "AutorouteStreamError",
     "AutorouteTransportError",
     "ContentDelta",
+    "Message",
     "MetadataEvent",
     "RouteResponse",
     "RoutingMetadata",
+    "RoutingMode",
+    "SSEEvent",
     "StreamEvent",
 ]

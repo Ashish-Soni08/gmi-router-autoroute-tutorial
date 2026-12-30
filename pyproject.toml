@@ -22,12 +22,15 @@ dev = [
 [tool.setuptools.packages.find]
 include = ["autoroute_client*"]
 
+[tool.setuptools.package-data]
+autoroute_client = ["py.typed"]
+
 [tool.ruff]
 target-version = "py311"
 line-length = 100
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM", "W"]
+select = ["E", "F", "I", "UP", "B", "SIM", "W", "RUF"]
 
 [tool.mypy]
 python_version = "3.11"
