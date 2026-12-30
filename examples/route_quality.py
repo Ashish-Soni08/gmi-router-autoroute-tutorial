@@ -1,9 +1,11 @@
 """Route a hard reasoning prompt in quality mode.
 
-Run from the repo root:  python -m examples.route_quality
+Makes a live, billed API call. Run from the repo root:
+
+    python -m examples.route_quality
 """
 
-from autoroute_client import AutorouteClient
+from examples._demo import run
 
 PROMPT = (
     "Explain the race condition in a naive two-thread lock-free queue where "
@@ -13,11 +15,7 @@ PROMPT = (
 
 
 def main() -> None:
-    client = AutorouteClient()  # reads GMI_API_KEY from the environment
-    response = client.route([{"role": "user", "content": PROMPT}], mode="quality")
-    print(f"Selected model : {response.routing_metadata.selected_model}")
-    print(f"Task type      : {response.routing_metadata.task_type}")
-    print(f"Answer         : {response.content}")
+    run(PROMPT, mode="quality")
 
 
 if __name__ == "__main__":

@@ -14,11 +14,19 @@ class AutorouteHTTPError(AutorouteError):
         super().__init__(f"autoroute request failed with HTTP {status_code}: {body[:300]}")
 
 
+class AutorouteTransportError(AutorouteError):
+    """The request or stream failed at the transport level (DNS, connection, timeout)."""
+
+
+class AutorouteProtocolError(AutorouteError):
+    """The endpoint returned a response that does not match the expected shape."""
+
+
 class AutorouteStreamError(AutorouteError):
     """The stream failed after the response was accepted.
 
-    Carries whatever content arrived before the failure, matching the
-    endpoint's behavior of keeping partial output on a mid-stream error.
+    Carries whatever content arrived before the failure so callers can still
+    show the user the partial answer.
     """
 
     def __init__(self, message: str, partial_content: str) -> None:

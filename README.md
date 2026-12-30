@@ -1,56 +1,60 @@
 # GMI Router Autoroute Walkthrough
 
 A hands-on tutorial for the **GMI Cloud Model Router** and its `/autoroute`
-endpoint: one API call that reads your prompt, picks a model from GMI's pool,
-and returns the completion. The repo ships a small typed Python client, one
-runnable example per routing mode, a streaming metadata reader, and a fully
-offline test suite that runs against an in-process mock router.
+endpoint: one API call that reads your prompt, picks a model, and returns the
+completion. The repo ships a small typed Python client, one runnable example
+per routing mode, a streaming metadata reader, and an offline test suite that
+runs against an in-process mock router.
 
-Everything below is based on the official
-[GMI Router docs](https://docs.gmicloud.ai/inference-engine/gmi-router/gmi-router-overview).
+Doc-sourced statements below reference the official
+[GMI Router docs](https://docs.gmicloud.ai/inference-engine/gmi-router/gmi-router-overview);
+anything behavioral that goes beyond the endpoint, modes, streaming default,
+pre-first-token fallback, `routing_metadata` fields, and bearer auth is
+attributed to those docs inline.
 
 ## What `/autoroute` is
 
 `POST https://console.gmicloud.ai/api/v1/ie/recommendation/autoroute`
 
-You send an OpenAI-style `messages[]` array. The router treats model selection
-as a process, not a single guess:
+You send an OpenAI-style `messages[]` array. The GMI Router docs describe
+model selection as a multi-step process rather than a single guess:
 
 1. **Understand** — reads your latest message and classifies the task.
-2. **Compare** — scores the allowed model pool across quality, cost, and latency.
+2. **Compare** — scores the allowed model pool.
 3. **Validate** — checks the top candidate before committing to it.
 4. **Select** — locks in the winning model.
 5. **Respond** — the selected model generates the completion, inline or streamed.
 
 So `/autoroute` picks the model *and* returns the completion in one call.
-Streaming is the default. The router is stateless: resend the full
-conversation on every request.
+Streaming is the default. Per the docs, the router is stateless: resend the
+full conversation on every request.
 
 Auth is a bearer token: `Authorization: Bearer $GMI_API_KEY` (create a key in
-the [GMI Console](https://console.gmicloud.ai)). Most routed responses also
-carry an `X-Recommendation-ID` header, which is handy when talking to support.
+the [GMI Console](https://console.gmicloud.ai)).
 
 ## When to route vs. pick a model directly
 
-GMI has two ways to generate text, and they solve different problems:
+GMI's docs describe two ways to generate text, and they solve different
+problems:
 
 | | GMI Router `/autoroute` | LLM Inference API |
 |---|---|---|
 | Endpoint | `console.gmicloud.ai/api/v1/ie/recommendation/autoroute` | `api.gmi-serving.com/v1/chat/completions` |
 | Model choice | Automatic, per prompt | You name the model |
 | Best for | Mixed workloads, prototypes, apps where the "right" model varies per request | Pinning one model, reproducible evals, model-specific features |
-| Control surface | `mode` (`cost` / `balanced` / `quality`) | Full OpenAI-compatible request (tools, `response_format`, multimodal, ...) |
+| Control surface | `mode` (`cost` / `balanced` / `quality`) | Full OpenAI-compatible request, per the docs |
 
 Use `/autoroute` when you don't want to maintain a model-routing table of your
 own: support chats that mix trivial and hard questions, side projects where
-you'd rather tune one `mode` knob than benchmark 200+ models yourself. Use
-the LLM Inference API (OpenAI-compatible, 200+ models) when you already know
-which model you want or need features tied to a specific model.
+you'd rather tune one `mode` knob than benchmark models yourself. The docs
+describe the LLM Inference API as OpenAI-compatible with 200+ models; use it
+when you already know which model you want or need features tied to a
+specific model.
 
 ## The three routing modes
 
-`mode` is optional. Accepted values are `cost`, `balanced`, and `quality`;
-leave it out to use the router's default.
+The docs list `mode` as optional, with accepted values `cost`, `balanced`,
+and `quality`; leave it out to use the router's default.
 
 | Mode | Reach for it when | Example prompt | Run it |
 |---|---|---|---|
@@ -58,9 +62,9 @@ leave it out to use the router's default.
 | `balanced` | Everyday work, a middle ground between cost and quality | "Summarize this contract in three bullet points." | `python -m examples.route_balanced` |
 | `quality` | Hard prompts where answer quality matters most | "Explain the race condition in a naive two-thread lock-free queue..." | `python -m examples.route_quality` |
 
-The interesting part is that **routing differs per mode and per prompt**: the
-`routing_metadata` in each response tells you which model was selected and
-what task type the router inferred. Run all three examples and compare the
+The interesting part is that **routing can differ per mode and per prompt**:
+the `routing_metadata` in the response tells you which model was selected and
+what task type the router inferred. Run the examples and compare the
 `selected_model` values — that's the routing decision made visible.
 
 ## Quickstart
@@ -72,14 +76,14 @@ python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 export GMI_API_KEY="your-key-here"
 
+# Each example makes a live, billed API call:
 python -m examples.route_cost      # non-streaming, cost mode
 python -m examples.route_balanced  # non-streaming, balanced mode
 python -m examples.route_quality   # non-streaming, quality mode
 python -m examples.stream_metadata # streaming + routing_metadata reader
 ```
 
-You can also try routing with zero code in the
-[Router playground](https://console.gmicloud.ai/user-console/ie/gmi-router/test-routing).
+GMI's docs also link a Router playground for trying routing with zero code.
 
 ## Non-streaming requests
 
@@ -98,7 +102,7 @@ curl -X POST https://console.gmicloud.ai/api/v1/ie/recommendation/autoroute \
   }'
 ```
 
-Response shape:
+The response shape this tutorial is built against (per the docs):
 
 ```json
 {
@@ -107,7 +111,6 @@ Response shape:
   "routing_metadata": {
     "selected_model": "provider/model-name",
     "task_type": "summarization",
-    "selected_mode": "balanced",
     "fallback_models": ["provider/backup-a"],
     "recommendation_id": "bab0a8bb-195f-49c5-8f9c-016da0d89cc8"
   }
@@ -119,44 +122,42 @@ In Python, `AutorouteClient.route()` returns this as a typed `RouteResponse`
 
 ## Streaming and `routing_metadata`
 
-Streaming is the default (`"stream": true`, or omit the field). The response
-is `text/event-stream`: content chunks are proxied as they arrive, followed
-by a `routing_metadata` event, then `[DONE]`.
+Streaming is the default (`"stream": true`, or omit the field). In the wire
+format this tutorial follows (per the docs), the response is
+`text/event-stream`: content chunks arrive first, then a `routing_metadata`
+event, then `[DONE]`.
 
 ```python
 from autoroute_client import AutorouteClient, ContentDelta, MetadataEvent
 
-client = AutorouteClient()  # reads GMI_API_KEY from the environment
-for event in client.stream([{"role": "user", "content": "Give me two API tips."}], mode="balanced"):
-    if isinstance(event, ContentDelta):
-        print(event.text, end="", flush=True)
-    elif isinstance(event, MetadataEvent):
-        print(event.metadata.selected_model, event.metadata.task_type)
+with AutorouteClient() as client:  # reads GMI_API_KEY from the environment
+    for event in client.stream(
+        [{"role": "user", "content": "Give me two API tips."}], mode="balanced"
+    ):
+        if isinstance(event, ContentDelta):
+            print(event.text, end="", flush=True)
+        elif isinstance(event, MetadataEvent):
+            print(event.metadata.selected_model, event.metadata.task_type)
 ```
 
 `examples/stream_metadata.py` is this idea as a runnable script: it prints
 tokens as they stream in, then prints the full `routing_metadata` block
-(`selected_model`, `task_type`, `selected_mode`, `fallback_models`,
-`recommendation_id`).
+(`selected_model`, `task_type`, `fallback_models`, `recommendation_id`).
 
 ## Pre-first-token fallback
 
 The router has a built-in safety net, and its behavior depends on *when*
 things fail:
 
-- **Before the first token** — on a 5xx, provider error, 429, or a 10-second
-  first-token timeout, the router may try one backup model from
-  `fallback_models`. From your side this is invisible except in the metadata:
-  `selected_model` will be one of the `fallback_models` instead of the primary
-  pick.
-- **After tokens start flowing** — no further fallback happens. A mid-stream
-  failure keeps the partial output, sends an error event, and closes the
-  stream. `AutorouteClient.stream()` raises `AutorouteStreamError` in that
-  case, and the exception carries `partial_content` with everything received
-  so far — so you can still show the user the partial answer.
-- **Non-streaming** (`stream: false`) — the router tries the primary model
-  plus one backup on transient failures, with a combined timeout of 10
-  minutes.
+- **Before the first token** — if the primary pick fails, the router may fall
+  back to one of the models listed in `fallback_models`. From your side this
+  is visible in the metadata: `selected_model` tells you which model actually
+  generated the response.
+- **After tokens start flowing** — a mid-stream failure ends the stream.
+  When the stream emits an error event, `AutorouteClient.stream()` raises
+  `AutorouteStreamError`, and the exception carries `partial_content` with
+  everything received so far — so you can still show the user the partial
+  answer.
 
 ## Cost / latency tradeoffs
 
@@ -184,15 +185,16 @@ A few honest tradeoffs to weigh, with no numbers invented:
 ```
 autoroute_client/       Small typed client (route, stream, SSE parsing, errors)
 examples/               One runnable script per mode + streaming metadata reader
-scripts/verify_live.py  Spend-capped live smoke test (see below)
+scripts/verify_live.py  Budget-limited live smoke test (see below)
 tests/                  Offline pytest suite against an in-process mock router
 .github/workflows/      CI: ruff, mypy, pytest on Python 3.11-3.13
 ```
 
 ## Development
 
-The test suite makes **zero network calls** — it runs against a mock router
-(`tests/mock_router.py`) that speaks the real wire format.
+The test suite makes **zero external network calls** — it runs against a mock
+router (`tests/mock_router.py`) on loopback that implements the response
+shapes shown in this README.
 
 ```bash
 pip install -e ".[dev]"
@@ -203,22 +205,28 @@ pytest
 
 ## Live verification
 
+The test suite is the only fully offline part of this repo: the four
+examples, the snippets above, and `scripts/verify_live.py` all make live,
+billed API calls when you run them.
+
 `scripts/verify_live.py` is a guarded smoke test for use against the real
-endpoint. It requires `--confirm-live`, sends at most one short request per
-mode, and stops before exceeding a hard $0.05 estimated spend cap:
+endpoint. It requires `--confirm-live` and sends at most one short request
+per mode:
 
 ```bash
 python -m scripts.verify_live --confirm-live
 ```
 
-It prints the `routing_metadata` for each mode so you can see real routing
-decisions. Nothing in this repo calls the live API unless you run that
-script yourself.
+Spend control is a **budget tripwire, not a guarantee**: every attempted
+request is charged a conservative $0.01 estimate up front (failed requests
+can still be billed), and the script stops before the $0.05 estimated budget
+would be exceeded. The real cost of a request is not known in advance —
+the router picks the model — so treat the number as an estimate. It prints
+the `routing_metadata` for each mode so you can see real routing decisions.
 
 ## Resources
 
 - [GMI Router overview](https://docs.gmicloud.ai/inference-engine/gmi-router/gmi-router-overview)
-- [Router playground](https://console.gmicloud.ai/user-console/ie/gmi-router/test-routing)
 - [LLM Inference API reference](https://docs.gmicloud.ai/inference-engine/api-reference/llm-api-reference)
 - [GMI Console](https://console.gmicloud.ai)
 

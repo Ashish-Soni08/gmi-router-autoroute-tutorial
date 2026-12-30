@@ -5,7 +5,13 @@ Auth:     Authorization: Bearer $GMI_API_KEY
 """
 
 from .client import DEFAULT_BASE_URL, VALID_MODES, AutorouteClient
-from .errors import AutorouteError, AutorouteHTTPError, AutorouteStreamError
+from .errors import (
+    AutorouteError,
+    AutorouteHTTPError,
+    AutorouteProtocolError,
+    AutorouteStreamError,
+    AutorouteTransportError,
+)
 from .models import (
     ContentDelta,
     MetadataEvent,
@@ -20,7 +26,9 @@ __all__ = [
     "AutorouteClient",
     "AutorouteError",
     "AutorouteHTTPError",
+    "AutorouteProtocolError",
     "AutorouteStreamError",
+    "AutorouteTransportError",
     "ContentDelta",
     "MetadataEvent",
     "RouteResponse",
