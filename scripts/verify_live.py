@@ -23,7 +23,13 @@ import sys
 from dataclasses import asdict
 from decimal import Decimal
 
-from autoroute_client import VALID_MODES, AutorouteClient, AutorouteError, RoutingMode
+from autoroute_client import (
+    VALID_MODES,
+    AutorouteClient,
+    AutorouteError,
+    RouteResponse,
+    RoutingMode,
+)
 
 MODES: tuple[RoutingMode, ...] = VALID_MODES
 PROMPT = "Reply with exactly: OK"
@@ -34,13 +40,25 @@ ESTIMATED_COST_PER_REQUEST_USD = Decimal("0.01")
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument(
         "--confirm-live",
         action="store_true",
         help="confirm that this makes real, billed API calls (required)",
     )
     return parser.parse_args(argv)
+
+
+def _validate_response(mode: RoutingMode, response: RouteResponse) -> list[str]:
+    problems: list[str] = []
+    if not response.content.strip():
+        problems.append("empty completion content")
+    if not (response.model.strip() or response.routing_metadata.selected_model.strip()):
+        problems.append("missing model identifier")
+    selected_mode = response.routing_metadata.selected_mode
+    if selected_mode and selected_mode != mode:
+        problems.append(f"selected_mode={selected_mode!r} does not match requested {mode!r}")
+    return problems
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -90,6 +108,13 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             print(f"[{mode}] model={response.model} content={response.content!r}")
             print(json.dumps({"routing_metadata": asdict(response.routing_metadata)}, indent=2))
+            problems = _validate_response(mode, response)
+            if problems:
+                failures += 1
+                print(
+                    f"[{mode}] validation failed: {'; '.join(problems)}",
+                    file=sys.stderr,
+                )
 
     print(f"Estimated spend: ${estimated_spend:.2f} (budget ${ESTIMATED_BUDGET_USD:.2f})")
     if failures > 0 or stopped_early:

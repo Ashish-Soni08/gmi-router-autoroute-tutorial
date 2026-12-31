@@ -123,3 +123,49 @@ def test_malformed_event_routing_metadata_raises_protocol_error(
     )
     with pytest.raises(AutorouteProtocolError, match="routing_metadata"):
         list(client.stream(MESSAGES))
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected_match"),
+    [
+        ({}, "'message'"),
+        ({"status": "ok"}, "'message'"),
+        ({"model": "m"}, "'message'"),
+        ({"model": "m", "message": None}, "'message'"),
+        ({"model": "m", "message": {"role": "assistant"}}, "'message.content'"),
+        ({"model": "m", "message": {"role": "assistant", "content": None}}, "'message.content'"),
+        ({"message": {"role": "assistant", "content": "hi"}}, "'model'"),
+        (
+            {
+                "model": "   ",
+                "message": {"role": "assistant", "content": "hi"},
+                "routing_metadata": {"selected_model": ""},
+            },
+            "'model'",
+        ),
+    ],
+)
+def test_missing_required_completion_fields_raise_protocol_error(
+    client: AutorouteClient,
+    mock_router: MockRouter,
+    payload: dict[str, object],
+    expected_match: str,
+) -> None:
+    mock_router.response = json_response(payload)
+    with pytest.raises(AutorouteProtocolError, match=expected_match):
+        client.route(MESSAGES)
+
+
+def test_route_accepts_selected_model_when_top_level_model_is_omitted(
+    client: AutorouteClient, mock_router: MockRouter
+) -> None:
+    mock_router.response = json_response(
+        {
+            "message": {"role": "assistant", "content": "ok"},
+            "routing_metadata": {"selected_model": "provider/model-a"},
+        }
+    )
+    resp = client.route(MESSAGES)
+    assert resp.content == "ok"
+    assert resp.model == ""
+    assert resp.routing_metadata.selected_model == "provider/model-a"

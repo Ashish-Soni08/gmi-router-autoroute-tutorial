@@ -168,3 +168,102 @@ def test_partial_transport_failure_is_caught_and_exits_nonzero(
     captured = capsys.readouterr()
     assert "connection reset" in captured.err
     assert "rec-1" in captured.out
+
+
+@pytest.mark.parametrize("abbrev_flag", ["--c", "--co", "--confirm"])
+def test_rejects_abbreviated_confirm_flag(
+    stub_client: type[StubClient],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    abbrev_flag: str,
+) -> None:
+    monkeypatch.setenv("GMI_API_KEY", "test-key")
+    with pytest.raises(SystemExit) as excinfo:
+        verify_live.main([abbrev_flag])
+    assert excinfo.value.code == 2
+    assert stub_client.constructed == 0
+    assert "unrecognized arguments" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("empty_content", ["", "   \n\t "])
+def test_empty_completion_exits_nonzero(
+    stub_client: type[StubClient],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    empty_content: str,
+) -> None:
+    monkeypatch.setenv("GMI_API_KEY", "test-key")
+    empty_resp = RouteResponse(
+        model="mock/model",
+        content=empty_content,
+        routing_metadata=RoutingMetadata(
+            selected_model="mock/model",
+            task_type="chat",
+            selected_mode="cost",
+            fallback_models=(),
+            recommendation_id="rec-1",
+        ),
+    )
+    stub_client.outcomes = [
+        empty_resp,
+        _ok_response("balanced"),
+        _ok_response("quality"),
+    ]
+    assert verify_live.main(["--confirm-live"]) == 1
+    assert stub_client.closed == 1
+    assert "empty completion content" in capsys.readouterr().err
+
+
+def test_missing_model_exits_nonzero(
+    stub_client: type[StubClient],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("GMI_API_KEY", "test-key")
+    no_model_resp = RouteResponse(
+        model="",
+        content="OK",
+        routing_metadata=RoutingMetadata(
+            selected_model="",
+            task_type="chat",
+            selected_mode="cost",
+            fallback_models=(),
+            recommendation_id="rec-1",
+        ),
+    )
+    stub_client.outcomes = [
+        no_model_resp,
+        _ok_response("balanced"),
+        _ok_response("quality"),
+    ]
+    assert verify_live.main(["--confirm-live"]) == 1
+    assert stub_client.closed == 1
+    assert "missing model identifier" in capsys.readouterr().err
+
+
+def test_mismatched_selected_mode_exits_nonzero(
+    stub_client: type[StubClient],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("GMI_API_KEY", "test-key")
+    stub_client.outcomes = [
+        _ok_response("cost"),
+        _ok_response("cost"),  # mismatched for balanced
+        _ok_response("quality"),
+    ]
+    assert verify_live.main(["--confirm-live"]) == 1
+    assert stub_client.closed == 1
+    err = capsys.readouterr().err
+    assert "selected_mode='cost'" in err
+    assert "'balanced'" in err
+
+
+def test_omitted_selected_mode_passes_validation(
+    stub_client: type[StubClient],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GMI_API_KEY", "test-key")
+    stub_client.outcomes = [_ok_response("") for _ in MODES]
+    assert verify_live.main(["--confirm-live"]) == 0
+    assert stub_client.closed == 1

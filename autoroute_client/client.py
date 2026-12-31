@@ -175,18 +175,22 @@ class AutorouteClient:
                 raw_bytes = response.content
             except requests.RequestException as exc:
                 raise AutorouteTransportError(
-                    f"autoroute response read failed: {self._scrub_secret(str(exc))}"
-                ) from exc
+                    f"autoroute response read failed ({type(exc).__name__}): "
+                    f"{self._scrub_secret(str(exc))}"
+                ) from None
             try:
                 data: Any = json.loads(raw_bytes.decode("utf-8"))
             except (UnicodeDecodeError, ValueError) as exc:
                 raise AutorouteProtocolError(
-                    f"autoroute response was not valid JSON: {exc}"
-                ) from exc
-            return RouteResponse.from_dict(
-                data,
-                header_recommendation_id=response.headers.get("X-Recommendation-ID", ""),
-            )
+                    f"autoroute response was not valid JSON: {self._scrub_secret(str(exc))}"
+                ) from None
+            try:
+                return RouteResponse.from_dict(
+                    data,
+                    header_recommendation_id=response.headers.get("X-Recommendation-ID", ""),
+                )
+            except AutorouteProtocolError as exc:
+                raise AutorouteProtocolError(self._scrub_secret(str(exc))) from None
         finally:
             response.close()
 
@@ -220,9 +224,9 @@ class AutorouteClient:
                         "expected text/event-stream for streaming request, got application/json"
                     ) from None
                 if isinstance(parsed, dict) and parsed.get("error"):
+                    err_text = self._scrub_secret(extract_error_message(parsed["error"]))
                     raise AutorouteProtocolError(
-                        f"streaming request returned JSON error: "
-                        f"{extract_error_message(parsed['error'])}"
+                        f"streaming request returned JSON error: {err_text}"
                     )
                 raise AutorouteProtocolError(
                     "expected text/event-stream for streaming request, got application/json"
@@ -243,12 +247,12 @@ class AutorouteClient:
             )
         except requests.RequestException as exc:
             raise AutorouteTransportError(
-                f"autoroute request failed: {self._scrub_secret(str(exc))}"
-            ) from exc
+                f"autoroute request failed ({type(exc).__name__}): {self._scrub_secret(str(exc))}"
+            ) from None
         if response.status_code != 200:
             try:
-                rec_id = response.headers.get("X-Recommendation-ID", "")
-                body = self._read_bounded_text(response)
+                rec_id = self._scrub_secret(response.headers.get("X-Recommendation-ID", ""))
+                body = self._scrub_secret(self._read_bounded_text(response))
             finally:
                 response.close()
             raise AutorouteHTTPError(response.status_code, body, recommendation_id=rec_id)
@@ -271,8 +275,9 @@ class AutorouteClient:
                     break
         except requests.RequestException as exc:
             raise AutorouteTransportError(
-                f"failed reading response body: {self._scrub_secret(str(exc))}"
-            ) from exc
+                f"failed reading response body ({type(exc).__name__}): "
+                f"{self._scrub_secret(str(exc))}"
+            ) from None
         return b"".join(chunks).decode("utf-8", errors="replace")
 
     def _iter_events(self, response: requests.Response) -> Iterator[StreamEvent]:
@@ -284,11 +289,14 @@ class AutorouteClient:
                 if sse.data == "[DONE]":
                     done = True
                     return
-                err_msg, delta_text, metadata = parse_stream_frame(
-                    sse, header_recommendation_id=header_rec_id
-                )
+                try:
+                    err_msg, delta_text, metadata = parse_stream_frame(
+                        sse, header_recommendation_id=header_rec_id
+                    )
+                except AutorouteProtocolError as exc:
+                    raise AutorouteProtocolError(self._scrub_secret(str(exc))) from None
                 if err_msg is not None:
-                    raise AutorouteStreamError(err_msg, "".join(partial))
+                    raise AutorouteStreamError(self._scrub_secret(err_msg), "".join(partial))
                 if delta_text:
                     partial.append(delta_text)
                     yield ContentDelta(delta_text)
@@ -296,12 +304,14 @@ class AutorouteClient:
                     yield MetadataEvent(metadata)
         except requests.RequestException as exc:
             raise AutorouteStreamError(
-                f"stream failed: {self._scrub_secret(str(exc))}", "".join(partial)
-            ) from exc
+                f"stream failed ({type(exc).__name__}): {self._scrub_secret(str(exc))}",
+                "".join(partial),
+            ) from None
         except UnicodeDecodeError as exc:
             raise AutorouteStreamError(
-                f"stream contained invalid UTF-8: {exc}", "".join(partial)
-            ) from exc
+                f"stream contained invalid UTF-8: {self._scrub_secret(str(exc))}",
+                "".join(partial),
+            ) from None
         if not done:
             raise AutorouteStreamError("stream ended before [DONE]", "".join(partial))
 

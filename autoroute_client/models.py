@@ -112,16 +112,31 @@ class RouteResponse:
             raise AutorouteProtocolError(
                 f"autoroute returned an error payload: {extract_error_message(raw_error)}"
             )
-        message = _optional_dict(obj, "message", "'message'")
-        content = _optional_str(message, "content", "'message.content'")
+        if "message" not in obj:
+            raise AutorouteProtocolError("autoroute response missing required 'message' object")
+        message = _require_dict(obj["message"], "'message'")
+        if "content" not in message:
+            raise AutorouteProtocolError(
+                "autoroute response missing required 'message.content' string"
+            )
+        raw_content = message["content"]
+        if not isinstance(raw_content, str):
+            raise AutorouteProtocolError(
+                f"expected 'message.content' to be a string, got {type(raw_content).__name__}"
+            )
         model = _optional_str(obj, "model", "'model'")
         raw_meta = _optional_dict(obj, "routing_metadata", "'routing_metadata'")
+        routing_metadata = RoutingMetadata.from_dict(
+            raw_meta, fallback_recommendation_id=header_recommendation_id
+        )
+        if not (model.strip() or routing_metadata.selected_model.strip()):
+            raise AutorouteProtocolError(
+                "autoroute response missing required 'model' or 'routing_metadata.selected_model'"
+            )
         return cls(
             model=model,
-            content=content,
-            routing_metadata=RoutingMetadata.from_dict(
-                raw_meta, fallback_recommendation_id=header_recommendation_id
-            ),
+            content=raw_content,
+            routing_metadata=routing_metadata,
         )
 
 
