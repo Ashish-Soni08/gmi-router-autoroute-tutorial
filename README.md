@@ -86,6 +86,8 @@ Log `routing_metadata` in your application so you can audit model choices on rea
 
 `mode` accepts `cost`, `balanced`, or `quality`. Omit `mode` to use the router's default. The endpoint ignores unknown request fields.
 
+![Side-by-side comparison of cost, balanced, and quality routing modes](docs/media/routing-modes-comparison.png)
+
 | Mode | Reach for it when | Example prompt | Run it |
 |---|---|---|---|
 | `cost` | Simple, high-volume prompts where per-request spend matters most | "What is 17 * 23? Answer with just the number." | `python -m examples.route_cost` |
@@ -158,6 +160,8 @@ The three single-mode scripts (`examples/route_cost.py`, `examples/route_balance
 
 Streaming is the default when `"stream": true` or when you omit `stream`. The endpoint responds with `text/event-stream`: OpenAI-style `choices[0].delta.content` chunks arrive first, followed by a `routing_metadata` event and `[DONE]`.
 
+![Terminal demo of examples/stream_metadata.py streaming tokens then printing routing_metadata](docs/media/stream-metadata-demo.gif)
+
 ```python
 from autoroute_client import AutorouteClient, ContentDelta, MetadataEvent
 
@@ -200,6 +204,8 @@ How the script behaves:
 ## Reference and troubleshooting
 
 ### Fallback behavior and timeouts
+
+![Timeline diagram comparing pre-first-token automatic fallback and post-first-token AutorouteStreamError handling](docs/media/fallback-timeline.png)
 
 Server-side fallback depends on whether you stream:
 
